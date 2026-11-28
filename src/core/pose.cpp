@@ -19,6 +19,7 @@
 #include "core/controls.h"
 #include "core/d3d_hooks.h"
 #include "core/holster.h"
+#include "core/slot_menu.h"
 #include "core/log.h"
 #include "core/menu.h"
 #include "core/state.h"
@@ -2189,7 +2190,8 @@ void on_frame_end(uint64_t) {
     job.hide_reticle = (g_hide_reticle ? 1u : 0u) |
                        (!want && aim::third_person_reticle_live() && camera_lever::eyes_follow_head() && xr::submitting() && vr_mode::gameplay_stereo() ? 2u : 0u);
     g_mod_hides_reticle.store((job.enabled && (job.hide_reticle & 1u)) || (job.hide_reticle & 2u), std::memory_order_relaxed);  // (the plugin's own test)
-    job.weapons = (holster::weapon_choice() ? 1u : 0u) | (g_keep_cam.load(std::memory_order_relaxed) ? 2u : 0u);
+    // ([SlotMenu] 2026-11-27: the weapon menu lists the owned weapons too)
+    job.weapons = (holster::weapon_choice() || slot_menu::enabled() ? 1u : 0u) | (g_keep_cam.load(std::memory_order_relaxed) ? 2u : 0u);
     if (aim::gameplay_camera_current()) job.weapons |= 8u;  // no script's camera holds channel 0: the anchor may take it back
     // (round 137) a mounted gun in first person: the game's own camera wanted on the channel (it turns the gun; with the
     // anchor's current the turret does not answer the stick: cycle RU6), the eyes from John's head as in a script's shot

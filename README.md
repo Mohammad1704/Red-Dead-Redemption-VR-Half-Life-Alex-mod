@@ -11,6 +11,32 @@ OpenXR runtime should work (see [Compatibility](#compatibility)).
 > and it contains no game files. The game sends its crash reports to Rockstar: a crash with the mod installed is
 > reported too.
 
+## About this fork
+
+This is a fork of [Disonomouss/RDRVR](https://github.com/Disonomouss/RDRVR) 0.8.16.1, with three additions. Everything
+else is the original mod, and the rest of this README is the original's. The full list of changes is in
+[CHANGES-FORK.md](CHANGES-FORK.md).
+
+1. **A weapon menu at your hand.** Hold **B** (right controller) or **Y** (left) for 0.3 s and a panel opens at that
+   hand. It has a column for each kind of weapon you own (sidearms, repeaters, rifles, shotguns, throwables, melee,
+   lasso, fists). Move your hand over a weapon, feel a light tick, and let go of the button: that weapon goes into that
+   hand. It stays there until you pick another or holster it. A short tap of B or Y still reaches the game. You can
+   turn it off or change the hold time in the menu's Holsters tab (`[SlotMenu]` in `RDRVR.ini`). It's modelled on the
+   slot menu of *Half-Life 2 VR*, but written from scratch for RDRVR: no code or assets of any other mod are used.
+2. **The launcher opens before every start on more game builds.** RDRVR's own settings window (`RDRVR_Launcher.exe`)
+   used to open only on the one `RDR.exe` build the mod was made from. It now also opens on builds whose start-up
+   function is byte-for-byte the same (checked against its 32-byte signature), such as the Steam build `0x6737882f`.
+   On any other build the mod behaves exactly as before.
+3. **Pick the headset runtime and refresh rate in the launcher.** The Graphics tab now starts with *Headset*. Choose
+   **SteamVR** (Quest over Link or Air Link with SteamVR, Steam Link, Pico Connect), **Meta Horizon Link** directly
+   (Meta's own OpenXR, without SteamVR), **Virtual Desktop**, or **Windows default**. Each choice shows whether it's
+   installed and running. The choice is saved as `RDRVR_xr_runtime.txt` in the game folder (or removed for Windows
+   default). Windows' own OpenXR setting is never changed. A refresh rate picker (72, 80, 90 or 120 Hz, or the
+   runtime's own) sits beside it.
+
+Install the fork's release zip exactly like the original (see [Installation](#installation)). It replaces the
+original's files, and your in-game settings are kept.
+
 ## Features
 
 **VR view**
@@ -1078,6 +1104,11 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -RedHookSdk D:\sdk\redh
 powershell -ExecutionPolicy Bypass -File tools\package.ps1               # build\dist\RDRVR-<version>.zip
 ```
 
+This fork's release is made with `tools\package.ps1 -Suffix -fork.1` (the zip and its version then read
+`0.8.16.1-fork.1`). The build's anchor check (`anchors_check`) compares against the developer's own `RDR.exe`. With a
+different build in `research/`, configure once with `cmake -S . -B build -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE` to
+skip it. The mod still checks every address against the running game at start.
+
 Without the SDK only `dinput8.dll` is built. The game's code addresses the mod hooks are in `src/core/anchors.txt`;
 `src/core/anchors.inc` is generated from it with `tools/gen_anchors.py` against your own copy of `RDR.exe` (placed at
 `research/RDR.exe`, which is never committed), and each one is checked against the running game's bytes at startup:
@@ -1095,3 +1126,7 @@ installs no game hooks.
 ## Licence
 
 MIT (see [LICENSE](LICENSE)). Third-party libraries: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The fork's additions are under the same MIT licence. The original copyright notice in `LICENSE` is kept, as the
+licence requires. *Half-Life 2 VR* is only named as the design that inspired the weapon menu. This fork isn't
+affiliated with Valve, the Source VR Mod Team or the original RDRVR author.

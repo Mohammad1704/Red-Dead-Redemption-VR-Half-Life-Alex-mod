@@ -380,6 +380,7 @@ public class Settings {
         GameDir = gameDir;
         UserPath = userPath ?? Game.UserIniPath();
         Edits.Clear();
+        RuntimeEdit = null;
         Reload();
     }
 
@@ -420,8 +421,32 @@ public class Settings {
         if (Changed != null) Changed(id, value);
     }
 
+    // (2026-11-28) the headset's runtime: the game folder's RDRVR_xr_runtime.txt (Runtime.cs), not a key of the user
+    // file. RuntimeEdit: null unchanged, "" remove the file (Windows' default), else the manifest's path to write
+    public const string RuntimeId = "Runtime/File";
+    public string RuntimeEdit;
+
+    public string RuntimeSaved() {
+        try {
+            return RuntimeFile.Read(RuntimeFile.PathIn(GameDir));
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    public string RuntimeGet() {
+        return RuntimeEdit ?? RuntimeSaved() ?? "";
+    }
+
+    public void RuntimeSet(string manifest) {
+        manifest = manifest ?? "";
+        if (string.Equals(RuntimeGet(), manifest, StringComparison.OrdinalIgnoreCase)) return;
+        RuntimeEdit = string.Equals(RuntimeSaved() ?? "", manifest, StringComparison.OrdinalIgnoreCase) ? null : manifest;
+        if (Changed != null) Changed(RuntimeId, manifest);
+    }
+
     public int Pending {
-        get { return Edits.Count; }
+        get { return Edits.Count + (RuntimeEdit != null ? 1 : 0); }
     }
 
     // The settings reset (config.cpp): a pending one is done here as the mod would do it at the start (the old file
@@ -451,6 +476,12 @@ public class Settings {
         if (AtStart.Active && !AtStart.Holding()) throw new InvalidOperationException("the game went on meanwhile: saved nothing (close it first)");
         User.Save();
         Edits.Clear();
+        if (RuntimeEdit != null) {  // (2026-11-28) the headset's runtime: the game folder's one-line file
+            if (GameDir == null) throw new InvalidOperationException("the game folder is unknown: the headset runtime was not saved");
+            RuntimeFile.Write(RuntimeFile.PathIn(GameDir), RuntimeEdit);
+            note += "; the headset runtime: " + (RuntimeEdit == "" ? "Windows' default (" + RuntimeFile.FileName + " removed)" : Runtimes.NameOf(RuntimeEdit));
+            RuntimeEdit = null;
+        }
         return n + " setting" + (n == 1 ? "" : "s") + " saved to " + User.Path + note;
     }
 }

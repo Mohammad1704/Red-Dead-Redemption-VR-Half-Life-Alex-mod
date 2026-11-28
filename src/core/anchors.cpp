@@ -352,6 +352,16 @@ bool scan_build(long long* reloc) {
         const Sig& s = kSigs[i];
         shift_of[i] = kNone;
         if (!s.unique || dropped(drop, s.name)) continue;
+        {  // (2026-11-28) checked by precheck_sig() before it was hooked: its first bytes are the hook's now, so no
+           // pattern would find it (the whole mod would stand down); it is where its precheck found it
+            const int pe = entry_index(s.name);
+            if (pe >= 0 && g_prechecked[pe]) {
+                shift_of[i] = 0;
+                ++same;
+                out("CODE %s +%#x: where expected (its signature checked before it was hooked: precheck)", s.name, s.rva);
+                continue;
+            }
+        }
         long long sh = 0;
         if (!at_cand(s.rva, u8(s.b), u8(s.m), s.n, &sh)) {
             const unsigned char* at = img + s.rva;
@@ -606,6 +616,30 @@ bool precheck(Id id) {
     }
     g_prechecked[i] = true;
     return true;
+}
+
+bool precheck_sig(Id id) {
+    const int i = static_cast<int>(id);
+    const Entry& e = kEntries[i];
+    if (g_verified.load() || e.kind == Kind::Global) return false;
+    if (exe_matches()) return precheck(id);
+    for (const Sig& s : kSigs) {
+        if (std::strcmp(s.name, e.name) != 0) continue;
+        if (s.rva != e.rva || !s.unique) {
+            log::info("[anchors] precheck on another build: %s has no unique signature at its address", e.name);
+            return false;
+        }
+        const auto* p = reinterpret_cast<const unsigned char*>(base() + e.rva);
+        if (!masked_eq_guarded(p, u8(s.b), u8(s.m), s.n)) {
+            log::info("[anchors] precheck on another build: %s at +%#x differs from its %d-byte signature", e.name, e.rva, s.n);
+            return false;
+        }
+        g_prechecked[i] = true;
+        log::info("[anchors] precheck on another build: %s at +%#x matches its %d-byte signature", e.name, e.rva, s.n);
+        return true;
+    }
+    log::info("[anchors] precheck on another build: %s has no signature", e.name);
+    return false;
 }
 
 bool exe_matches() {

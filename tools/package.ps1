@@ -11,11 +11,14 @@
     (README).
     The payload is flat (Compress-Archive in Windows PowerShell 5.1 writes backslash entry names): RDRVR_files.txt names
     each file by its place in the game folder and install.ps1 finds a subfolder's file by its name.
+.PARAMETER Suffix
+    Appended to vcpkg.json's version for the zip's name and RDRVR_version.txt (a fork's release: -Suffix -fork.1).
 #>
+param([string]$Suffix = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $build = Join-Path $root 'build'
-$version = (Get-Content -Raw (Join-Path $root 'vcpkg.json') | ConvertFrom-Json).version
+$version = (Get-Content -Raw (Join-Path $root 'vcpkg.json') | ConvertFrom-Json).version + $Suffix
 $stage = Join-Path $build "dist\RDRVR-$version"
 $zip = Join-Path $build "dist\RDRVR-$version.zip"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }

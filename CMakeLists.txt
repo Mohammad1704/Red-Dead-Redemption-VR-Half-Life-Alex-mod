@@ -92,6 +92,7 @@ add_library(rdrvr_core SHARED
     src/core/hogtie.cpp
     src/core/bgfocus.cpp
     src/core/wheel.cpp
+    src/core/slot_menu.cpp
     src/core/gun_melee.cpp
     src/core/offhand.cpp
     src/core/horseshoe.cpp

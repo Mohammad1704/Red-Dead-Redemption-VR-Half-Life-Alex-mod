@@ -29,7 +29,11 @@ bool verify();                    // run once after the game's code is final (af
 // Before verify(), on the analysed build: this one code anchor's bytes match now. verify() then counts it as matching
 // (render_res hooks it before verify() runs, at the game's boot).
 bool precheck(Id id);
-bool stand_down();                // true if verify() failed (or has not run)
+// (2026-11-28) precheck() on any build: on the analysed one it is precheck(); on another, this one code anchor's whole
+// build-report signature (anchors_sig.inc, 32-128 bytes, as masked there) matches at its analysed address now. The
+// relocation search in verify() then takes it as found there (once it is hooked its first bytes are the hook's).
+bool precheck_sig(Id id);
+bool stand_down();               // true if verify() failed (or has not run)
 bool exe_matches();               // TimeDateStamp and SizeOfImage match the analysed build
 void build_report();              // where this build keeps the anchors (verify() runs it on a mismatch; reads only)
 bool relocated();                 // another build, running on the addresses verify() found for it

@@ -147,6 +147,11 @@ void set_gun_adjust(int w, int what, const float off[3], float radius, bool save
 // back to every gun's (the left's: to the right's) (its entries cleared); keep_other: as set_gun_adjust's (the right's clear)
 void clear_gun_adjust(int w, int what, int hand = 1, bool keep_other = false);
 int gun_in_hand();                       // the gun the holsters' last update saw in hand (0-20; -1 none)
+// [SlotMenu] (2026-11-27, the slot weapon menu): its pick. `weapon` (an owned eWeapon) into controller `ctrl`'s hand,
+// drawn as a holster draws, and kept there (HoldToKeep's grip neither takes it over nor puts it away) until another weapon
+// is picked or it is holstered; weapon -1: the gun in hand put away and the fists selected. Any thread: the next holster
+// frame carries it out ([slotmenu] lines in RDRVR.log).
+void menu_draw(int ctrl, int weapon);
 void interact_offset(float off[3]);
 void set_interact_offset(const float off[3], bool save);  // save: also written to the user ini
 // John's hand j's interaction spot from the body's points (world)

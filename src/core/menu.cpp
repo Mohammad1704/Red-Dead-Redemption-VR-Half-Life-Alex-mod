@@ -64,6 +64,7 @@
 #include "core/render_res.h"
 #include "core/pso.h"
 #include "core/scope.h"
+#include "core/slot_menu.h"
 #include "core/vi_auto.h"
 
 namespace rdrvr::menu {
@@ -1420,6 +1421,21 @@ void wheel_steer_row() {
 
 void page_holsters() {
     heading("The holsters");
+    {  // [SlotMenu] (2026-11-27): the slot weapon menu, alongside the holsters
+        bool sm = slot_menu::enabled();
+        if (check("Weapon menu at the hand (hold B or Y)", &sm,
+                  "Hold B (right hand) or Y (left hand): a menu of your weapons opens at that hand, a column for each kind. Move the "
+                  "hand over a weapon and let go of the button: it goes into that hand and stays there until you pick another or put "
+                  "it away at a holster. Let go where you started: nothing changes. A short press still reaches the game."))
+            slot_menu::set_enabled(sm, true);
+        sub_begin(sm);
+        float hm = static_cast<float>(slot_menu::hold_ms());
+        if (nudge1("Hold before it opens", &hm, 50.0f, 150.0f, 1000.0f, "%.0f ms",
+                   "How long B or Y must be held before the menu opens (a press 50 ms). A shorter press is the game's button, sent "
+                   "when you let go."))
+            slot_menu::set_hold_ms(static_cast<int>(hm), true);
+        sub_end();
+    }
     bool on = holster::holsters_enabled();
     if (check("Body holsters", &on,
               "Reach to a holster and grip to draw its weapon; grip and let go there with the weapon to put it away. A buzz tells "
@@ -3403,6 +3419,41 @@ void set_visible(bool on) {
     log::info("[menu] %s", on ? "open" : "closed");
 }
 
+// [SlotMenu] (2026-11-27): the slot weapon menu (slot_menu.cpp), drawn into this menu's quad while it is open and
+// the menu is not (the two never together): its own ImGui frame with no pointer, placed and sized at the hand as
+// slot_menu::quad says. Not copied to the desktop window (desktop() draws only the settings menu's frames).
+static bool slot_frame(XrSession session, XrSpace space, XrCompositionLayerQuad* quad) {
+    float pos[3], q[4], size[2];
+    if (!slot_menu::quad(pos, q, size) || !ensure(session)) return false;
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    io.AddMouseButtonEvent(0, false);
+    {
+        d3d::InternalSubmitScope internal;
+        const pso::OwnCreation own_pso;
+        ImGui_ImplDX12_NewFrame();
+    }
+    ImGui::NewFrame();
+    slot_menu::draw(static_cast<float>(kW), static_cast<float>(kH));
+    ImGui::Render();
+    if (!xr_image::acquire(g_sc, g_held, "menu")) return false;
+    const uint32_t index = g_held.index;
+    const bool ok = index < g_images.size() && render(g_images[index]);
+    xr_image::release(g_held, "menu");
+    if (!ok) return false;
+    *quad = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    quad->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    quad->space = space;
+    quad->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    quad->subImage.swapchain = g_sc;
+    quad->subImage.imageRect = {{0, 0}, {kW, kH}};
+    quad->pose.orientation = {q[0], q[1], q[2], q[3]};
+    quad->pose.position = {pos[0], pos[1], pos[2]};
+    quad->size = {size[0], size[1]};
+    g_frames.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 bool frame(const XrView* views, XrSession session, XrSpace space, XrCompositionLayerQuad* quad) {
     g_drawn_now = false;  // (set again below when this frame's quad is drawn: desktop() draws only that)
     if (controls::take_menu_toggle()) set_visible(!g_visible.load());  // the menu button held (controls.cpp)
@@ -3418,6 +3469,7 @@ bool frame(const XrView* views, XrSession session, XrSpace space, XrCompositionL
         }
         f7_was = f7;
     }
+    if (!g_visible.load() && slot_menu::shown()) return slot_frame(session, space, quad);  // [SlotMenu]
     if (!g_visible.load() || !ensure(session)) return false;
     if (g_place.exchange(false)) place(views);
     ImGuiIO& io = ImGui::GetIO();

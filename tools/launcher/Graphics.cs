@@ -517,6 +517,24 @@ public static class SelfTest {
         Check("at start with no such game: unlinked, the game not alive, not holding", !AtStart.Linked && !AtStart.GameAlive() && !AtStart.Holding(), null);
         AtStart.Leave();
         Check("the countdown clamped to 5-300 s, 0 none", Clamp(3) == 5 && Clamp(0) == 0 && Clamp(900) == 300 && Clamp(30) == 30, null);
+        Runtimes.SelfTest(dir, Check);  // (2026-11-28) the headset runtime's file, on a copy in this folder
+        {  // the runtime choice as a pending edit, saved into a game folder copy (no RDR.exe needed: GameDir set by hand)
+            string rtDir = Path.Combine(dir, "game");
+            Directory.CreateDirectory(rtDir);
+            string rf = RuntimeFile.PathIn(rtDir);
+            if (File.Exists(rf)) File.Delete(rf);
+            Settings rtSet = new Settings();
+            rtSet.Load(rtDir, Path.Combine(dir, "rt.user.ini"));
+            rtSet.RuntimeSet(@"C:\x\steamxr_win64.json");
+            Check("runtime: an edit counts as pending", rtSet.Pending == 1 && rtSet.RuntimeGet() == @"C:\x\steamxr_win64.json", rtSet.Pending.ToString());
+            rtSet.Save();
+            Check("runtime: Save writes the game folder's file", RuntimeFile.Read(rf) == @"C:\x\steamxr_win64.json" && rtSet.Pending == 0, RuntimeFile.Read(rf));
+            rtSet.RuntimeSet(@"C:\x\steamxr_win64.json");
+            Check("runtime: the saved value is no edit", rtSet.Pending == 0, null);
+            rtSet.RuntimeSet("");
+            rtSet.Save();
+            Check("runtime: Windows' default removes it on Save", !File.Exists(rf), null);
+        }
         Console.WriteLine(checks + " checks, " + fails + " failed");
         return fails == 0 ? 0 : 1;
     }

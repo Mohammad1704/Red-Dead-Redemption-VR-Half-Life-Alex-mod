@@ -8,7 +8,7 @@ $out = Join-Path $root 'build\RDRVR_Launcher.exe'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "the .NET Framework 4 compiler is missing: $csc" }
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-$src = @('Core.cs', 'Controls.cs', 'Graphics.cs', 'Launcher.cs') | ForEach-Object { Join-Path $here $_ }
+$src = @('Core.cs', 'Controls.cs', 'Graphics.cs', 'Runtime.cs', 'Launcher.cs') | ForEach-Object { Join-Path $here $_ }
 $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', "/out:$out",
           '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll')
 $schema = Join-Path $here 'menu_schema.json'

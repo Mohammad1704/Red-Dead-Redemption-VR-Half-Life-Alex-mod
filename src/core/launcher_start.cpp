@@ -116,6 +116,37 @@ std::string narrow(const std::wstring& w) {
     return b;
 }
 
+// (2026-11-28) RDRVR_xr_runtime.txt is also how a player picks the headset's runtime (the launcher's "Headset runtime",
+// SteamVR over Meta Horizon Link), not only the simulator of a test cycle. A runtime Windows lists as installed
+// (HKLM or HKCU SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes: its manifest's path is a value name; read only) or one of
+// the known runtimes' manifests is a headset's; anything else is taken for the simulator, as before
+bool runtime_file_is_headset(const wchar_t* file, std::string* manifest_out) {
+    char line[MAX_PATH * 2] = {};
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, file, L"rb") != 0 || !f) return false;
+    std::fgets(line, sizeof(line), f);
+    std::fclose(f);
+    size_t n = std::strlen(line);
+    while (n && (line[n - 1] == '\r' || line[n - 1] == '\n' || line[n - 1] == ' ')) line[--n] = 0;
+    const char* p = line;
+    if (n >= 3 && static_cast<unsigned char>(p[0]) == 0xEF) p += 3;  // a UTF-8 BOM (xr.cpp select_runtime skips it too)
+    wchar_t wide[MAX_PATH * 2] = {};
+    if (!*p || !MultiByteToWideChar(CP_UTF8, 0, p, -1, wide, MAX_PATH * 2)) return false;
+    if (manifest_out) *manifest_out = p;
+    for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(root, L"SOFTWARE\\Khronos\\OpenXR\\1\\AvailableRuntimes", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) continue;
+        const LONG r = RegQueryValueExW(k, wide, nullptr, nullptr, nullptr, nullptr);
+        RegCloseKey(k);
+        if (r == ERROR_SUCCESS) return true;
+    }
+    std::wstring name = wide;
+    const size_t slash = name.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) name = name.substr(slash + 1);
+    for (auto& ch : name) ch = static_cast<wchar_t>(towlower(ch));
+    return name == L"steamxr_win64.json" || name == L"oculus_openxr_64.json" || name == L"virtualdesktop-openxr.json";
+}
+
 }  // namespace
 
 bool show_at_start() { return g_show.load(); }
@@ -157,18 +188,26 @@ void run() {
     log::path_in_game_dir(L"RDRVR_xr_runtime.txt", sim, MAX_PATH);
     const bool with_sim = config::get_bool("Debug", "LauncherWithSimulator", false);
     if (file_exists(sim) && !with_sim) {
-        log::info("[launcher] at start: not shown: the simulator is deployed (RDRVR_xr_runtime.txt: a test cycle)");
-        return;
+        std::string manifest;
+        if (!runtime_file_is_headset(sim, &manifest)) {
+            log::info("[launcher] at start: not shown: the simulator is deployed (RDRVR_xr_runtime.txt: a test cycle)");
+            return;
+        }
+        log::info("[launcher] at start: RDRVR_xr_runtime.txt names a headset's runtime (%s), not the simulator", manifest.c_str());
     }
     if (handed_off()) return;
     if (config::get_bool("Debug", "RelocateTest", false)) {  // (its scan would find the hooked entry changed)
         log::info("[launcher] at start: not shown: [Debug] RelocateTest");
         return;
     }
-    if (!anchors::exe_matches() || !anchors::precheck(Id::BootDeviceInit)) {
-        log::info("[launcher] at start: not shown: another RDR.exe build (its device init cannot be held: the settings would not apply)");
+    // (2026-11-28) another build too, when its device init is the analysed one byte for byte (its 32-byte signature at
+    // the same address: the Steam build 0x6737882f); verify()'s relocation search then takes it as found there, hooked
+    if (!anchors::precheck_sig(Id::BootDeviceInit)) {
+        log::info("[launcher] at start: not shown: another RDR.exe build whose device init differs (it cannot be held: the settings would not apply)");
         return;
     }
+    if (!anchors::exe_matches())
+        log::info("[launcher] at start: another RDR.exe build, its device init the analysed one (its signature matches): held there");
     if (device_init_begun()) {
         log::info("[launcher] at start: not shown: too late, the game's device init had begun");
         return;

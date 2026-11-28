@@ -10,6 +10,9 @@
 // (RDRVR_xr_runtime.txt: a test cycle; [Debug] LauncherWithSimulator=1 for r65), the launcher's own Play just started
 // the game (its note %LOCALAPPDATA%\RDRVR\RDRVR.launcher_started), a -rebootToMenu relaunch, another RDR.exe build, or
 // the device init already begun.
+// (2026-11-28) Shown after all: another RDR.exe build whose device init matches its 32-byte signature at the analysed
+// address (anchors::precheck_sig; the Steam build 0x6737882f), and an RDRVR_xr_runtime.txt that names an installed headset
+// runtime (the launcher's "Headset runtime": SteamVR, Meta, Virtual Desktop) rather than the simulator.
 
 namespace rdrvr::launcher_start {
 

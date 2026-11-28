@@ -1347,6 +1347,18 @@ void put_item_away(int32_t actor, int weapon = -1) {
 // draw into the hand clears it (FUN_14033d6d0, FUN_140341430).
 const uint32_t kMeleeModeSelected = 0xAC1285A3;
 
+// [SlotMenu] (2026-11-27, the slot weapon menu, slot_menu.cpp): its pick, carried out by the next holster frame
+// (menu_draw): an eWeapon into controller g_menu_req_ctrl's hand, kMenuFists the gun in hand put away and the fists
+// selected, kMenuNone nothing asked. A weapon the menu drew stays in that hand, loose: g_menu_kept_w[c] (-1 none) while it
+// is the weapon in hand, and HoldToKeep's grip press does not take it over (so letting go of the grip never puts it away;
+// a holster still does, as for any gun in hand)
+constexpr int kMenuNone = -3, kMenuFists = -2;
+std::atomic<int> g_menu_req_w{kMenuNone}, g_menu_req_ctrl{-1};
+std::atomic<int> g_menu_kept_w[2] = {-1, -1};
+double g_menu_kept_ms[2] = {-1e12, -1e12};  // (holster_frame's) the pick's time: the weapon has 2.5 s to arrive
+bool g_menu_kept_seen[2] = {false, false};  // (holster_frame's) the kept weapon seen in hand since the pick
+std::atomic<uint64_t> g_menu_draws{0}, g_menu_refused{0};
+
 void holster_frame() {
     {  // (round 143) [Holsters] WheelAtHolster: a pick from the wheel a trigger opened at a holster: once the game has put a
        // new weapon in hand (4 s at most, no grip pressed meanwhile), that holster's weapon and put away into it
@@ -2337,6 +2349,72 @@ void holster_frame() {
     }
     if (bp.fore_ok && bp.gun_frame_ok && long_gun) fore_trace(st.weapon, bp.gun_frame_R, bp.gun_frame_o, fore_zone, now_ms);
     const dual::State ds = dual::state();  // [Hands] DualWield: the second gun, if one is out
+    {  // [SlotMenu] (2026-11-27): the weapon menu's pick (menu_draw), drawn as a holster draws its chosen weapon
+        // (ACTOR_PUT_WEAPON_IN_HAND: any owned weapon), into the controller that held the menu open; or the fists
+        const int req = g_menu_req_w.exchange(kMenuNone, std::memory_order_relaxed);
+        const int rc = g_menu_req_ctrl.load(std::memory_order_relaxed);
+        if (req != kMenuNone && rc >= 0 && rc <= 1) {
+            const char* const side = rc ? "right" : "left";
+            const bool seated = (st.flags & (RDRVR_ACTOR_MOUNTED | RDRVR_ACTOR_DRIVING)) != 0;
+            const bool owned = req >= 0 && req < kWeapons && st.owned_tick != 0 && (st.owned >> req & 1);
+            if (req == kMenuFists) {
+                if (in_hand && st.weapon >= 0) {
+                    put_item_away(st.actor, st.weapon);
+                    hold_put_ms = now_ms;  // (HoldToKeep: no press takes it on its way out)
+                    g_puts.fetch_add(1, std::memory_order_relaxed);
+                }
+                if (!seated) {
+                    const uint64_t m[2] = {1, 1};
+                    api::queue_native(kMeleeModeSelected, m, 2, 0, nullptr);
+                }
+                for (int c = 0; c < 2; ++c) g_menu_kept_w[c].store(-1, std::memory_order_relaxed);
+                log::info("[slotmenu] %s hand: the fists (%s put away)", side,
+                          in_hand && st.weapon >= 0 && st.weapon < kWeapons ? kWeaponLabel[st.weapon] : "nothing");
+            } else if (!owned) {
+                g_menu_refused.fetch_add(1, std::memory_order_relaxed);
+                controllers::pulse(rc, 0.15f, 10);
+                log::info("[slotmenu] %s hand: weapon %d not owned (or the weapons not known yet): no draw", side, req);
+            } else if (in_hand && st.weapon == req) {
+                controls::set_draw_hand(rc, req, true);  // already in hand: into this hand
+                g_menu_kept_w[rc].store(req, std::memory_order_relaxed);
+                g_menu_kept_ms[rc] = now_ms;
+                g_menu_kept_seen[rc] = false;
+                log::info("[slotmenu] %s hand: the %s already in hand, into this hand", side, kWeaponLabel[req]);
+            } else if (pair_long(req) && ((ds.carry && pair_long(ds.carry_weapon)) || (ds.on && !ds.carry && !ds.copy && pair_long(ds.weapon)))) {
+                g_menu_refused.fetch_add(1, std::memory_order_relaxed);
+                controllers::pulse(rc, 0.15f, 10);
+                log::info("[slotmenu] %s hand: the %s beside a long second gun or a carried one: two long guns, refused", side, kWeaponLabel[req]);
+            } else if (throwable_index(req) >= 0 && offhand::thrown_left(req, static_cast<uint32_t>(st.actor)) == 0) {
+                g_menu_refused.fetch_add(1, std::memory_order_relaxed);
+                controllers::pulse(rc, 0.15f, 10);
+                log::info("[slotmenu] %s hand: no %s left, no draw", side, kWeaponLabel[req]);
+            } else {
+                const bool instant = g_instant.load(std::memory_order_relaxed);
+                const uint64_t args[3] = {static_cast<uint64_t>(static_cast<uint32_t>(st.actor)), static_cast<uint64_t>(req), instant ? 0ull : 1ull};
+                queue_put_in_hand(args);
+                controls::set_draw_hand(rc, req, !in_hand);  // the weapon to the hand that held the menu, once it is in hand
+                for (int c = 0; c < 2; ++c) g_menu_kept_w[c].store(c == rc ? req : -1, std::memory_order_relaxed);
+                g_menu_kept_ms[rc] = now_ms;
+                g_menu_kept_seen[rc] = false;
+                g_draws.fetch_add(1, std::memory_order_relaxed);
+                g_menu_draws.fetch_add(1, std::memory_order_relaxed);
+                log::info("[slotmenu] %s hand: draw the %s (weapon %d%s), kept in that hand until another is picked or it is holstered", side,
+                          kWeaponLabel[req], req, instant ? "" : ", animated");
+            }
+        }
+        for (int c = 0; c < 2; ++c) {  // a kept weapon no longer in hand (holstered, another drawn, a cutscene): no longer kept
+            const int kw = g_menu_kept_w[c].load(std::memory_order_relaxed);
+            if (kw < 0) continue;
+            if (in_hand && st.weapon == kw) {
+                g_menu_kept_seen[c] = true;
+            } else if (g_menu_kept_seen[c] || now_ms - g_menu_kept_ms[c] > 2500.0) {
+                g_menu_kept_w[c].store(-1, std::memory_order_relaxed);
+                log::info("[slotmenu] the %s %s: no longer kept by the menu", kw < kWeapons ? kWeaponLabel[kw] : "weapon",
+                          g_menu_kept_seen[c] ? "left the hand" : "never arrived in the hand (2.5 s)");
+                g_menu_kept_seen[c] = false;
+            }
+        }
+    }
     // [Hands] DualWieldCrossReload (2026-10-27, the user: "When dual weilding, add option for both hands to be able to grab
     // the other guns bullets and reload"): a second gun out (DualWield's, or the copy of DualWieldCopy with its own count;
     // not a carry, never fired) with a gun in hand: each hand takes rounds at the chest for the gun in the OTHER hand, as
@@ -4121,7 +4199,10 @@ void holster_frame() {
                 // lost) with this grip held, and still held now: held again, without a press
                 loose_held[h] = false;
                 int k = 0, w = -1;
-                if (h == gun_h && gun_in && keep[1 - h] != 1) k = 1, w = st.weapon;
+                // ([SlotMenu] 2026-11-27: the weapon the menu drew into this hand stays loose: as in slot-menu VR shooters, it is kept
+                // until another is picked or it is holstered, so no press takes it over and no let-go puts it away)
+                const bool menu_kept = st.weapon >= 0 && g_menu_kept_w[h].load(std::memory_order_relaxed) == st.weapon;
+                if (h == gun_h && gun_in && keep[1 - h] != 1 && !menu_kept) k = 1, w = st.weapon;
                 else if (dn.on && !dn.carry && dn.ctrl == h) k = 2, w = dn.weapon;
                 if (k) {
                     hold_take(h, k, w, -1, true);  // (the game's own draw may still be playing its clip)
@@ -5795,6 +5876,11 @@ void clear_gun_adjust(int w, int what, int hand, bool keep_other) {
               hs == 0 ? "the right hand's" : "every gun's");
 }
 int gun_in_hand() { return g_gun_in_hand.load(std::memory_order_relaxed); }
+void menu_draw(int ctrl, int weapon) {
+    if (ctrl < 0 || ctrl > 1) return;
+    g_menu_req_ctrl.store(ctrl, std::memory_order_relaxed);
+    g_menu_req_w.store(weapon < 0 ? kMenuFists : weapon, std::memory_order_relaxed);
+}
 void interact_offset(float off[3]) {
     for (int k = 0; k < 3; ++k) off[k] = g_grab_off[k].load(std::memory_order_relaxed);
 }

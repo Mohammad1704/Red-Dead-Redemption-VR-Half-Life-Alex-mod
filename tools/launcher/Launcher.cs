@@ -759,8 +759,8 @@ public class MainForm : Form {
     // ---- the Graphics tab: the render settings by key (the same items as the Mod settings tab's Display page),
     // the resolution picker (RenderHeadset + RenderScale -> RenderResolution, as the menu computes it) and the presets
     static readonly string[] GraphicsKeys = { "Render/ForceAntiAliasing", "Render/DlssQuality", "XR/Sharpness", "XR/EyeShape", "XR/EyeShapeDlss",
-                                              "Render/MotionBlur", "Render/HeatHaze", "XR/RefreshRate", "Screen/CutsceneMode" };  // RefreshRate: the menu's
-                                                                                                                                  // compound row (the runtime lists the rates)
+                                              "Render/MotionBlur", "Render/HeatHaze", "Screen/CutsceneMode" };  // (2026-11-28) XR/RefreshRate: the
+                                                                                                                // Headset rows' own picker (Runtime.cs)
 
     TabPage GraphicsPage() {
         TabPage p = new TabPage("Graphics");
@@ -771,8 +771,12 @@ public class MainForm : Form {
             Item it = Schema.Find(k.Substring(0, s), k.Substring(s + 1)) ?? Schema.FindCompound(k.Substring(0, s) + "." + k.Substring(s + 1));
             if (it != null) items.Add(it);
         }
-        Panel panel = ItemsPanel(items);
+        // (2026-11-28) the headset first: which OpenXR runtime the mod uses (RDRVR_xr_runtime.txt) and the refresh rate
+        Panel panel = ItemsPanel(new Item[0]);
         TableLayoutPanel t = (TableLayoutPanel)panel.Controls[0];
+        AddRow(t, new Item { Type = "header", Label = "Headset" });
+        Runtimes.AddRows(this, t, settings, tips);
+        foreach (Item it in items) AddRow(t, it);
         AddRow(t, new Item { Type = "header", Label = "Render resolution" });
         Resolution.AddRows(this, t, settings, tips);
         AddRow(t, new Item { Type = "header", Label = "Single-pass stereo (test)" });

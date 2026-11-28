@@ -29,6 +29,7 @@
 #include "core/pose.h"
 #include "core/reload.h"
 #include "core/round_draw.h"
+#include "core/slot_menu.h"
 #include "core/wheel.h"
 #include "core/whistle.h"
 #include "core/vr_mode.h"
@@ -368,6 +369,7 @@ bool pad(xinput::PadState* out) {
         g_menu_was = false;
         g_combo_since = 0;
         wheel::cancel();
+        slot_menu::cancel();
         g_fist_armed.store(false, std::memory_order_relaxed);
         return false;
     }
@@ -448,6 +450,22 @@ bool pad(xinput::PadState* out) {
     g_menu_was = menu_down;
     if (now < g_start_until) p.buttons |= XINPUT_GAMEPAD_START;
     // the game's GENERIC.WHISTLE (D-pad up): pressed below, after the aim stance's check
+    {  // [SlotMenu] (2026-11-27): the upper button (B / Y) held on a hand opens the slot weapon menu at that hand
+        // (slot_menu.cpp); a shorter press reaches the game as a tap at its release. The wrist HUD's Y (below) keeps its own:
+        // a press made while the HUD is in view (or while its tap waits) is never the menu's
+        const int lc = g_left_handed.load(std::memory_order_relaxed) ? 1 : 0;  // the controller the layout's left hand is
+        bool up[2], wrist[2] = {false, false}, taken[2] = {false, false}, tap[2] = {false, false};
+        up[lc] = (l.buttons & hands::kB) != 0;
+        up[1 - lc] = (r.buttons & hands::kB) != 0;
+        wrist[lc] = g_wy_held || g_wy_pending || (g_wrist_menu.load(std::memory_order_relaxed) && xr::wrist_hud_shown());
+        const bool allowed = !menu::visible() && !game_menu_now() && !map_open() && pose::anchor_active() && !(holster::game_gate() & 3) &&
+                             !wheel::open();
+        slot_menu::poll(now, up, wrist, allowed, taken, tap);
+        if (taken[lc]) l.buttons &= ~static_cast<uint32_t>(hands::kB);
+        if (taken[1 - lc]) r.buttons &= ~static_cast<uint32_t>(hands::kB);
+        if (tap[lc]) l.buttons |= hands::kB;
+        if (tap[1 - lc]) r.buttons |= hands::kB;
+    }
     // the wrist menu: with the wrist HUD in view (the palm flat, looked at), the off hand's Y held MenuHoldMs toggles
     // the menu. Y is the mod's from its press while the HUD shows (the hold keeps it if the HUD goes); a shorter press
     // reaches the game as a tap at the release

@@ -63,6 +63,7 @@
 #include "core/test_channel.h"
 #include "core/xinput.h"
 #include "core/wheel.h"
+#include "core/slot_menu.h"
 #include "core/whistle.h"
 #include "core/hogtie.h"
 #include "core/bgfocus.h"
@@ -180,6 +181,7 @@ DWORD WINAPI bootstrap_thread(void*) {
     whistle::init();
     hogtie::init();
     wheel::init();
+    slot_menu::init();  // [SlotMenu] (2026-11-27): the slot weapon menu
     dual::init();  // after holster::init: its frame-end listener runs after the holsters'
     deadeye::init();
     actions::init();
